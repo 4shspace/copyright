@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>저작권 팡! 게임</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', 'Inter', sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        /* 게임 영역 */
+        #game-area {
+            position: relative;
+            width: 100%;
+            height: 60vh; /* 게임 영역 높이 */
+            background-color: #f3f4f6; /* bg-gray-100 */
+            border-radius: 1rem;
+            overflow: hidden;
+            border: 4px dashed #cbd5e1; /* border-gray-300 */
+        }
+
+        /* 튀어나오는 카드 스타일 */
+        .game-card {
+            position: absolute;
+            padding: 1rem;
+            border-radius: 0.75rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s ease-in-out;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+            animation: pop-in 0.3s ease;
+            min-width: 100px;
+            text-align: center;
+        }
+        .game-card:hover {
+            transform: scale(1.05);
+        }
+
+        @keyframes pop-in {
+            from {
+                transform: scale(0.5);
+                opacity: 0;
+            }
+            to {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+        
+        /* 정답/오답 피드백 애니메이션 */
+        @keyframes correct-pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.2); background-color: #10b981; color: white; } /* emerald-500 */
+            100% { transform: scale(0); opacity: 0; }
+        }
+        .correct-pop {
+            animation: correct-pop 0.4s ease-out forwards;
+        }
+
+        @keyframes incorrect-shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-8px) rotate(-3deg); }
+            50% { transform: translateX(8px) rotate(3deg); }
+            75% { transform: translateX(-8px) rotate(-3deg); }
+        }
+        .incorrect-shake {
+            animation: incorrect-shake 0.3s ease-in-out;
+            background-color: #ef4444; /* red-500 */
+            color: white;
+        }
+
+        /* 모달 스타일 (기존과 동일) */
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            animation: fadeIn 0.3s ease;
+        }
+        .modal-content {
+            animation: slideIn 0.3s ease;
+        }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideIn { from { transform: translateY(-30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+        /* 미션 깜빡임 효과 */
+        @keyframes pulse-mission {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.8; transform: scale(1.03); }
+        }
+        .mission-pulse {
+            animation: pulse-mission 2s infinite ease-in-out;
+        }
+
+        /* 등급 버튼 활성화 */
+        .difficulty-btn.active {
+            background-color: #3b82f6; /* bg-blue-500 */
+            color: white;
+            transform: scale(1.05);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .difficulty-btn:not(.active) {
+            background-color: white;
+            color: #374151; /* text-gray-700 */
+            transform: scale(1);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+    </style>
+</head>
+<body class="bg-white text-gray-800 flex items-center justify-center min-h-screen p-4">
+
+    <!-- 메인 게임 컨테이너 -->
+    <div class="container mx-auto max-w-3xl w-full">
+        <!-- 헤더 -->
+        <header class="text-center my-6">
+            <h1 class="text-3xl md:text-4xl font-bold text-blue-600">💥 저작권 팡! 💥</h1>
+            <p class="text-lg md:text-xl text-gray-600 mt-2">미션에 맞는 카드를 빠르게 클릭하세요!</p>
+        </header>
+
+        <!-- 게임 컨트롤 -->
+        <div class="flex justify-between items-center bg-white p-4 rounded-xl shadow-lg mb-4">
+            <div id="mission-display" class="text-lg md:text-2xl font-bold text-purple-700 p-3 rounded-lg mission-pulse">
+                게임을 시작하세요!
+            </div>
+            <div class="flex gap-4 items-center">
+                <div class="text-xl md:text-2xl font-bold">
+                    ⏰ <span id="timer-display">30</span>초
+                </div>
+                <div class="text-xl md:text-2xl font-bold">
+                    ⭐ <span id="score-display">0</span>점
+                </div>
+            </div>
+        </div>
+
+        <!-- 게임 영역 -->
+        <main id="game-area" class="shadow-inner mb-6">
+            <!-- JS로 카드 생성 -->
+            <div id="start-overlay" class="absolute inset-0 flex flex-col items-center justify-center bg-gray-100 bg-opacity-80 z-10 p-4">
+                <div id="difficulty-selector" class="mb-8 flex gap-4">
+                    <button data-difficulty="easy" class="difficulty-btn px-6 py-3 rounded-lg text-xl font-bold transition-all duration-200 bg-white shadow">
+                        😄 쉬움
+                    </button>
+                    <button data-difficulty="medium" class="difficulty-btn px-6 py-3 rounded-lg text-xl font-bold transition-all duration-200 bg-blue-500 text-white shadow-lg scale-105 active">
+                        🙂 보통
+                    </button>
+                    <button data-difficulty="hard" class="difficulty-btn px-6 py-3 rounded-lg text-xl font-bold transition-all duration-200 bg-white shadow">
+                        😎 어려움
+                    </button>
+                </div>
+                <button id="start-button" class="px-10 py-5 bg-green-500 text-white text-3xl font-bold rounded-lg shadow-xl hover:bg-green-600 transition-transform transform hover:scale-105">
+                    게임 시작!
+                </button>
+            </div>
+        </main>
+        
+        <footer class="text-center">
+            <button id="reset-button" class="px-6 py-3 bg-yellow-500 text-white font-bold rounded-lg shadow-md hover:bg-yellow-600 transition-colors duration-200 hidden">
+                🔄 다시하기
+            </button>
+        </footer>
+    </div>
+
+    <!-- 카드 설명 모달 -->
+    <div id="card-modal" class="modal">
+        <div class="modal-content bg-white p-6 md:p-8 rounded-xl shadow-2xl max-w-md w-11/12 mx-auto mt-[20vh] relative">
+            <h3 id="modal-title" class="text-2xl font-bold mb-4 text-purple-700"></h3>
+            <p id="modal-description" class="text-base md:text-lg text-gray-700"></p>
+            <button id="modal-close-button" class="absolute top-4 right-4 text-3xl text-gray-500 hover:text-gray-800 font-bold">&times;</button>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const cardsData = [
+                // 저작인격권
+                { id: 'card-1', type: 'moral', title: '공표권', description: '저작물을 공개할지 여부, 공개 시기, 공개 방법을 결정할 권리입니다.' },
+                { id: 'card-2', type: 'moral', title: '성명표시권', description: '저작자가 그의 저작물에 자신이 저작자임을 표시할 수 있는 권리입니다.' },
+                { id: 'card-3', type: 'moral', title: '동일성유지권', description: '저작자가 작성한 저작물이 처음에 작성한 대로 유지될 권리입니다.' },
+                // 저작재산권
+                { id: 'card-4', type: 'economic', title: '복제권', description: '인쇄, 촬영, 녹음, 녹화 등의 방법으로 다시 제작할 수 있는 권리입니다.' },
+                { id: 'card-5', type: 'economic', title: '공연권', description: '연주, 상영, 재생 등의 방법으로 사람들에게 공개할 수 있는 권리입니다.' },
+                { id: 'card-6', type: 'economic', title: '공중송신권', description: '통신수단을 통해 사람들에게 저작물을 전달(송신)할 수 있는 권리입니다.' },
+                { id: 'card-7', type: 'economic', title: '전시권', description: '사람들에게 보일 목적으로 공개된 장소에 진열할 권리입니다.' },
+                { id: 'card-8', type: 'economic', title: '배포권', description: '사람들에게 대가를 받거나 받지 않고 넘겨줄 수 있는 권리입니다.' },
+                { id: 'card-9', type: 'economic', title: '대여권', description: '음반 또는 컴퓨터프로그램을 빌려줄 수 있는 권리입니다.' },
+                { id: 'card-10', type: 'economic', title: '2차적저작물작성권', description: '저작자가 원래의 저작물을 토대로 2차적저작물을 작성하여 이용할 권리입니다 (예: 웹툰을 영화로 제작하거나 알려진 곡을 편곡하는 등).' }
+            ];
+            
+            // DOM 요소
+            const gameArea = document.getElementById('game-area');
+            const startButton = document.getElementById('start-button');
+            const startOverlay = document.getElementById('start-overlay');
+            const resetButton = document.getElementById('reset-button');
+            const missionDisplay = document.getElementById('mission-display');
+            const timerDisplay = document.getElementById('timer-display');
+            const scoreDisplay = document.getElementById('score-display');
+            
+            const modal = document.getElementById('card-modal');
+            const modalTitle = document.getElementById('modal-title');
+            const modalDescription = document.getElementById('modal-description');
+            const modalCloseButton = document.getElementById('modal-close-button');
+            
+            const difficultyButtons = document.querySelectorAll('.difficulty-btn');
+
+            // 게임 설정
+            const difficultyLevels = {
+                easy: { roundTime: 40, spawnInterval: 1500, cardDuration: 3000 },
+                medium: { roundTime: 30, spawnInterval: 1200, cardDuration: 2500 },
+                hard: { roundTime: 20, spawnInterval: 900, cardDuration: 2000 }
+            };
+            
+            let currentDifficulty = 'medium';
+            let gameSettings = difficultyLevels[currentDifficulty];
+
+            // 게임 상태 변수
+            let score = 0;
+            let timer = gameSettings.roundTime;
+            let currentMission = 'moral'; // 'moral' or 'economic'
+            let gameRound = 1;
+            let gameTimerInterval = null;
+            let cardSpawnInterval = null;
+
+            // --- 이벤트 리스너 ---
+
+            // 난이도 선택
+            difficultyButtons.forEach(button => {
+                button.addEventListener('click', () => {
+                    difficultyButtons.forEach(btn => btn.classList.remove('active'));
+                    button.classList.add('active');
+                    currentDifficulty = button.dataset.difficulty;
+                    gameSettings = difficultyLevels[currentDifficulty];
+                    timerDisplay.textContent = gameSettings.roundTime; // 타이머 표시 업데이트
+                });
+            });
+
+            // 게임 시작
+            startButton.addEventListener('click', startGameRound);
+            resetButton.addEventListener('click', resetGame);
+            
+            // --- 게임 로직 함수 ---
+
+            function startGameRound() {
+                startOverlay.style.display = 'none';
+                resetButton.classList.add('hidden');
+                gameArea.innerHTML = ''; // 기존 카드 제거
+                
+                gameSettings = difficultyLevels[currentDifficulty]; // 현재 난이도 설정 적용
+                timer = gameSettings.roundTime; // 라운드 시간
+                timerDisplay.textContent = timer;
+                
+                if (gameRound === 1) {
+                    score = 0;
+                    currentMission = 'moral';
+                    missionDisplay.innerHTML = '🧠 저작인격권을 찾아라!';
+                    missionDisplay.classList.remove('text-green-700', 'bg-green-100');
+                    missionDisplay.classList.add('text-blue-700', 'bg-blue-100');
+                } else {
+                    currentMission = 'economic';
+                    missionDisplay.innerHTML = '💰 저작재산권을 찾아라!';
+                    missionDisplay.classList.remove('text-blue-700', 'bg-blue-100');
+                    missionDisplay.classList.add('text-green-700', 'bg-green-100');
+                }
+                scoreDisplay.textContent = score;
+
+                // 타이머 시작
+                gameTimerInterval = setInterval(() => {
+                    timer--;
+                    timerDisplay.textContent = timer;
+                    if (timer <= 0) {
+                        endGameRound();
+                    }
+                }, 1000);
+
+                // 카드 생성 시작
+                cardSpawnInterval = setInterval(spawnCard, gameSettings.spawnInterval);
+                spawnCard(); // 즉시 하나 생성
+            }
+
+            function endGameRound() {
+                clearInterval(gameTimerInterval);
+                clearInterval(cardSpawnInterval);
+                gameArea.innerHTML = ''; // 모든 카드 제거
+
+                if (gameRound === 1) {
+                    gameRound = 2;
+                    // 라운드 2 시작 전 잠시 대기
+                    missionDisplay.innerHTML = 'Round 2 시작!';
+                    setTimeout(startGameRound, 2000); // 2초 후 2라운드 시작
+                } else {
+                    // 게임 완전 종료
+                    missionDisplay.innerHTML = `🎉 게임 종료! 총 ${score}점!`;
+                    missionDisplay.classList.remove('text-green-700', 'bg-green-100');
+                    missionDisplay.classList.add('text-purple-700', 'bg-purple-100');
+                    resetButton.classList.remove('hidden');
+                }
+            }
+            
+            function resetGame() {
+                gameRound = 1;
+                score = 0;
+                gameSettings = difficultyLevels[currentDifficulty]; // 현재 난이도 설정
+                timer = gameSettings.roundTime;
+                
+                scoreDisplay.textContent = score;
+                timerDisplay.textContent = timer;
+                missionDisplay.innerHTML = '게임을 시작하세요!';
+                missionDisplay.classList.remove('text-blue-700', 'bg-blue-100', 'text-green-700', 'bg-green-100', 'text-purple-700', 'bg-purple-100');
+                
+                startOverlay.style.display = 'flex';
+                resetButton.classList.add('hidden');
+                gameArea.innerHTML = ''; // 카드 제거
+                gameArea.appendChild(startOverlay); // 시작 버튼 다시 추가
+            }
+
+            function spawnCard() {
+                const cardData = cardsData[Math.floor(Math.random() * cardsData.length)];
+                const card = document.createElement('div');
+                card.className = 'game-card bg-white';
+                card.dataset.type = cardData.type;
+                card.dataset.title = cardData.title;
+                card.dataset.description = cardData.description;
+                card.textContent = cardData.title;
+
+                // 카드 위치 랜덤 설정
+                const gameRect = gameArea.getBoundingClientRect();
+                const cardWidth = 100;
+                const cardHeight = 60;
+                const x = Math.random() * (gameRect.width - cardWidth - 20) + 10; // 10px 여백
+                const y = Math.random() * (gameRect.height - cardHeight - 20) + 10;
+                
+                card.style.left = `${x}px`;
+                card.style.top = `${y}px`;
+
+                card.addEventListener('click', handleCardClick);
+                gameArea.appendChild(card);
+
+                // 설정된 시간 후에 카드 자동 제거
+                setTimeout(() => {
+                    if (card.parentElement) {
+                        card.remove();
+                    }
+                }, gameSettings.cardDuration);
+            }
+
+            function handleCardClick(e) {
+                const card = e.currentTarget;
+                if (card.classList.contains('correct-pop')) return; // 이미 처리된 카드 무시
+
+                const cardType = card.dataset.type;
+
+                if (cardType === currentMission) {
+                    // 정답
+                    score += 10;
+                    card.classList.add('correct-pop');
+                    // 모달 표시
+                    showModal(card.dataset.title, card.dataset.description);
+                    // 애니메이션 후 제거
+                    setTimeout(() => card.remove(), 400);
+                } else {
+                    // 오답
+                    score -= 5;
+                    card.classList.add('incorrect-shake');
+                    // 애니메이션 후 클래스 제거
+                    setTimeout(() => {
+                        card.classList.remove('incorrect-shake');
+                        card.style.backgroundColor = ''; // 원래대로
+                        card.style.color = '';
+                    }, 300);
+                }
+                scoreDisplay.textContent = score;
+            }
+            
+            // --- 모달 관련 ---
+            function showModal(title, description) {
+                modalTitle.textContent = title;
+                modalDescription.textContent = description;
+                modal.style.display = 'flex';
+            }
+
+            function closeModal() {
+                modal.style.display = 'none';
+            }
+
+            modalCloseButton.addEventListener('click', closeModal);
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) {
+                    closeModal();
+                }
+            });
+
+            // 초기 타이머 표시 설정
+            timerDisplay.textContent = gameSettings.roundTime;
+        });
+    </script>
+</body>
+</html>
